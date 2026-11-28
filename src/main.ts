@@ -46,18 +46,7 @@ function showPreview(items: MediaItem[], blobs: Blob[]): void {
     const objectUrl = URL.createObjectURL(blob);
     previewUrls.push(objectUrl);
     if (item.kind === "video") {
-      const video = document.createElement("video");
-      video.controls = true;
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = "metadata";
-      video.setAttribute("playsinline", "");
-      video.setAttribute("webkit-playsinline", "");
-      video.setAttribute("aria-label", "影片預覽");
-      if (item.thumb) video.poster = item.thumb;
-      preview.append(video);
-      video.src = objectUrl;
-      video.load();
+      preview.append(videoPreview(objectUrl, item.thumb));
       return;
     }
     const image = document.createElement("img");
@@ -65,6 +54,48 @@ function showPreview(items: MediaItem[], blobs: Blob[]): void {
     image.alt = `相片 ${index + 1}`;
     preview.append(image);
   });
+}
+
+function videoPreview(objectUrl: string, thumb?: string): HTMLDivElement {
+  const clip = document.createElement("div");
+  clip.className = "clip";
+  const video = document.createElement("video");
+  video.controls = false;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.disablePictureInPicture = true;
+  video.setAttribute("playsinline", "");
+  video.setAttribute("webkit-playsinline", "");
+  video.setAttribute("disableremoteplayback", "");
+  video.setAttribute("aria-label", "影片預覽");
+  if (thumb) video.poster = thumb;
+  const play = document.createElement("button");
+  play.type = "button";
+  play.className = "play";
+  play.setAttribute("aria-label", "播放");
+  const mark = document.createElement("span");
+  mark.setAttribute("aria-hidden", "true");
+  play.append(mark);
+  const showPlaying = (playing: boolean): void => {
+    play.dataset.state = playing ? "playing" : "paused";
+    play.setAttribute("aria-label", playing ? "暫停" : "播放");
+  };
+  play.addEventListener("click", () => {
+    if (video.paused) {
+      void video.play().catch(() => showPlaying(false));
+      return;
+    }
+    video.pause();
+  });
+  video.addEventListener("play", () => showPlaying(true));
+  video.addEventListener("pause", () => showPlaying(false));
+  video.addEventListener("ended", () => showPlaying(false));
+  clip.addEventListener("contextmenu", (event) => event.preventDefault());
+  clip.append(video, play);
+  video.src = objectUrl;
+  video.load();
+  return clip;
 }
 
 function setReady(files: SavedFile[] | null): void {

@@ -21,4 +21,14 @@ describe("page", () => {
     expect(css).toContain("minmax(5.5rem, 1fr)");
     expect(css).toContain("height: 5.5rem");
   });
+
+  it("plays a preview from inside the cell instead of the native video menu", () => {
+    const source = read("./main.ts");
+    const css = read("./style.css");
+    expect(source).toContain("video.controls = false");
+    expect(source).not.toContain("video.controls = true");
+    expect(source).toContain('className = "clip"');
+    expect(css).toContain(".clip .play");
+    expect(css).toContain("justify-items: end");
+  });
 });

@@ -135,12 +135,52 @@ button:disabled {
 
 #preview img,
 #preview video,
+.clip,
 .placeholder {
   width: 100%;
   height: 5.5rem;
   object-fit: cover;
   border-radius: 0.7rem;
   background: #ebe4da;
+}
+
+.clip {
+  position: relative;
+  overflow: hidden;
+}
+
+.clip video {
+  display: block;
+  border-radius: 0;
+}
+
+.clip .play {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: inherit;
+  background: transparent;
+  display: grid;
+  justify-items: end;
+  align-items: end;
+}
+
+.clip .play span {
+  width: 0;
+  height: 0;
+  margin: 0.35rem;
+  border-style: solid;
+  border-width: 0.38rem 0 0.38rem 0.62rem;
+  border-color: transparent transparent transparent #fffdf9;
+  filter: drop-shadow(0 0 1px rgba(28, 25, 21, 0.7));
+}
+
+.clip .play[data-state="playing"] span {
+  width: 0.55rem;
+  height: 0.62rem;
+  border: 0;
+  background: linear-gradient(to right, #fffdf9 0 32%, transparent 32% 68%, #fffdf9 68% 100%);
 }
 
 .placeholder {
