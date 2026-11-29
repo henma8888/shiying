@@ -1,5 +1,5 @@
-const SHELL_CACHE = "shiying-shell-v4";
-const STATIC_CACHE = "shiying-static-v4";
+const SHELL_CACHE = "shiying-shell-v5";
+const STATIC_CACHE = "shiying-static-v5";
 const SCOPE_PREFIX = "/shiying/";
 const SHELL_URL = new URL("./", self.location.href).href;
 

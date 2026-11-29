@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { attachmentBlob, packageMedia, saveVideoAsFile } from "./download";
 import { extractFromHtml } from "./extract";
-import { deliveryMode, describeMedia, type MediaItem } from "./media";
+import { attachmentBlob, packageMedia, saveVideoAsFile, shareFiles } from "./download";
+import { deliveryMode, describeMedia, preferMedia, type MediaItem } from "./media";
 
 const photo = (url: string): MediaItem => ({ kind: "photo", url });
 const video = (url: string): MediaItem => ({ kind: "video", url });
@@ -107,6 +107,37 @@ describe("extractFromHtml", () => {
     expect(deliveryMode(video.items.length)).toBe("single");
   });
 
+  it("keeps a video when another copy of the post is only its cover", () => {
+    const cover = `<script type="application/json">${JSON.stringify({
+      code: "CLIP",
+      media_type: 2,
+      image_versions2: { candidates: [{ url: "https://scontent.cdninstagram.com/cover.jpg", width: 1080 }] },
+    })}</script>`;
+    const clip = `<script type="application/json">${JSON.stringify({
+      code: "CLIP",
+      media_type: 2,
+      video_versions: [{ url: "https://scontent.cdninstagram.com/clip.mp4", width: 720 }],
+      image_versions2: { candidates: [{ url: "https://scontent.cdninstagram.com/cover.jpg", width: 1080 }] },
+    })}</script>`;
+    const extracted = extractFromHtml(cover + clip, "CLIP");
+    expect(extracted.items).toEqual([
+      {
+        kind: "video",
+        url: "https://scontent.cdninstagram.com/clip.mp4",
+        thumb: "https://scontent.cdninstagram.com/cover.jpg",
+      },
+    ]);
+    const posters = `"display_url":"https://scontent.cdninstagram.com/a.jpg" "display_url":"https://scontent.cdninstagram.com/b.jpg" "video_url":"https://scontent.cdninstagram.com/clip.mp4"`;
+    expect(extractFromHtml(posters, null).items[0]?.kind).toBe("video");
+    expect(preferMedia([photo("https://scontent.cdninstagram.com/cover.jpg")], [video("https://scontent.cdninstagram.com/clip.mp4")])).toEqual([
+      {
+        kind: "video",
+        url: "https://scontent.cdninstagram.com/clip.mp4",
+        thumb: "https://scontent.cdninstagram.com/cover.jpg",
+      },
+    ]);
+  });
+
   it("uses og:image when the post json has no file", () => {
     const html = `<meta property="og:image" content="https://scontent.cdninstagram.com/v/preview.jpg?stp=dst&amp;oe=1" />`;
     const extracted = extractFromHtml(html, "MISSING");
@@ -154,6 +185,22 @@ describe("packageMedia", () => {
       "shiying_threads_CODE_02.mp4",
     ]);
     expect(deliveryMode(2)).toBe("each");
+  });
+
+  it("offers the files to the system share sheet when a folder is unavailable", async () => {
+    const blob = new Blob(["video"], { type: "video/mp4" });
+    const shared: File[][] = [];
+    const pending = shareFiles([{ blob, filename: "clip.mp4" }], {
+      canShare: (data) => data.files?.length === 1,
+      share: async (data) => {
+        shared.push(data.files ?? []);
+      },
+    });
+    expect(pending).not.toBeNull();
+    await pending;
+    expect(shared[0]?.[0]?.name).toBe("clip.mp4");
+    expect(shared[0]?.[0]?.type).toBe("video/mp4");
+    expect(shareFiles([{ blob, filename: "clip.mp4" }], { canShare: () => false, share: async () => undefined })).toBeNull();
   });
 
   it("keeps an iPhone video as a downloadable file", () => {

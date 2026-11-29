@@ -1,7 +1,7 @@
 import { errorMessage, type ErrorKind } from "./copy";
 import { extractFromHtml } from "./extract";
 import { classify, signalsFromHtml } from "./errors";
-import type { MediaItem } from "./media";
+import { preferMedia, type MediaItem } from "./media";
 import { parseInput, type ParsedLink, type Service } from "./url";
 
 export const COBALT_APIS = ["https://cobaltapi.cjs.nz/"];
@@ -139,18 +139,6 @@ function linkedPost(html: string): { code: string | null; url: string | null } {
   }
   if (shortcode) return { code: shortcode, url: `https://www.threads.com/t/${shortcode}` };
   return { code: null, url: null };
-}
-
-function mergeMedia(current: MediaItem[], next: MediaItem[]): MediaItem[] {
-  if (!next.length) return current;
-  if (!current.length || next.length > current.length) return next;
-  const video = current.length === 1 ? current[0] : undefined;
-  if (video?.kind === "video" && !video.thumb) {
-    const poster = next.find((item) => item.kind === "video" && item.thumb)?.thumb
-      ?? next.find((item) => item.kind === "photo")?.url;
-    if (poster) return [{ ...video, thumb: poster }];
-  }
-  return current;
 }
 
 function mediaFromHtml(html: string, code: string | null): MediaItem[] {
@@ -328,7 +316,7 @@ export async function resolvePost(
     const items = mediaFromHtml(page.html, parsed.code);
     const linked = linkedPost(page.html);
     if (linked.url && !seenPages.has(linked.url) && items.length <= 1) queue.push(linked.url);
-    bestItems = mergeMedia(bestItems, items);
+    bestItems = preferMedia(bestItems, items);
     if (bestItems.length > 1 || bestItems.some((item) => item.kind === "video" && item.thumb)) {
       return {
         ok: true,

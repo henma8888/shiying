@@ -36,6 +36,34 @@ describe("resolvePost fallbacks", () => {
     ]);
   });
 
+  it("does not keep a preview image when the page has the video", async () => {
+    const html = `<script type="application/json">${JSON.stringify({
+      code: "DeauQaKNJcM",
+      media_type: 2,
+      video_versions: [{ url: "https://scontent.cdninstagram.com/clip.mp4", width: 720 }],
+      image_versions2: { candidates: [{ url: "https://scontent.cdninstagram.com/cover.jpg", width: 1080 }] },
+    })}</script>`;
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("cobaltapi.cjs.nz")) {
+        return jsonResponse({ status: "redirect", url: "https://scontent.cdninstagram.com/cover.jpg" });
+      }
+      if (url.includes("r.jina.ai")) return new Response(html, { status: 200 });
+      if (url.includes("api.microlink.io")) throw new Error("microlink should not replace the video");
+      return new Response("shell", { status: 200 });
+    }) as typeof fetch;
+    const result = await resolvePost("https://www.instagram.com/reel/DeauQaKNJcM/", { fetchImpl });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.items).toEqual([
+      {
+        kind: "video",
+        url: "https://scontent.cdninstagram.com/clip.mp4",
+        thumb: "https://scontent.cdninstagram.com/cover.jpg",
+      },
+    ]);
+  });
+
   it("uses the Instagram embed page when Cobalt has no media", async () => {
     const embed = JSON.stringify({
       edge_sidecar_to_children: {

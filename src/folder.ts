@@ -197,13 +197,47 @@ export function browserFolderStore(): FolderStore {
 }
 
 let pending: Promise<SaveTarget> | null = null;
+let remembered: SaveDirectory | null = null;
+
+export function prepareSavedFolder(): void {
+  const store = browserFolderStore();
+  if (!store.supported) return;
+  void (async () => {
+    try {
+      const stored = await store.load();
+      if (stored && (await store.query(stored)) === "granted") remembered = stored;
+    } catch {
+      /* The next tap can ask again. */
+    }
+  })();
+}
 
 export function requestBrowserSaveTarget(): Promise<SaveTarget> {
-  if (!pending) {
-    pending = resolveSaveTarget(browserFolderStore()).finally(() => {
+  if (remembered) return Promise.resolve({ kind: "folder", directory: remembered });
+  if (pending) return pending;
+  const store = browserFolderStore();
+  if (!store.supported) return Promise.resolve({ kind: "fallback" });
+  let picked: Promise<SaveDirectory>;
+  try {
+    picked = store.pickDownloads();
+  } catch {
+    return Promise.resolve({ kind: "fallback" });
+  }
+  pending = picked
+    .then(async (parent) => {
+      const folder = await store.ensureSubfolder(parent, SHIYING_FOLDER);
+      remembered = folder;
+      try {
+        await store.save(folder);
+      } catch {
+        /* This visit can still write. */
+      }
+      return { kind: "folder" as const, directory: folder };
+    })
+    .catch(() => ({ kind: "fallback" as const }))
+    .finally(() => {
       pending = null;
     });
-  }
   return pending;
 }
 

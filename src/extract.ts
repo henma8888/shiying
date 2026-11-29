@@ -1,4 +1,4 @@
-import type { MediaItem } from "./media";
+import { preferMedia, type MediaItem } from "./media";
 
 type Json = null | string | number | boolean | Json[] | { [key: string]: Json };
 
@@ -112,13 +112,18 @@ function gifUrl(node: Record<string, Json>): string | null {
   return null;
 }
 
+function declaresVideo(node: Record<string, Json>): boolean {
+  return node.media_type === 2 || node.is_video === true;
+}
+
 function itemFromNode(node: Record<string, Json>): MediaItem | null {
-  const video = bestVideo(node);
-  if (video) {
-    const thumb = bestImage(node);
-    return thumb ? { kind: "video", url: video, thumb } : { kind: "video", url: video };
-  }
+  const direct = typeof node.video_url === "string" ? cleanMediaUrl(node.video_url) : null;
+  const video = bestVideo(node) ?? direct;
   const image = bestImage(node);
+  if (video) {
+    return image ? { kind: "video", url: video, thumb: image } : { kind: "video", url: video };
+  }
+  if (declaresVideo(node)) return null;
   if (image) return { kind: "photo", url: image, thumb: image };
   const gif = gifUrl(node);
   if (gif) return { kind: "photo", url: gif, thumb: gif };
@@ -219,7 +224,8 @@ function embeddedNode(node: Record<string, Json> | null): MediaItem | null {
   if (!node) return null;
   const video = typeof node.video_url === "string" ? cleanMediaUrl(node.video_url) : "";
   const image = typeof node.display_url === "string" ? cleanMediaUrl(node.display_url) : "";
-  if (node.is_video === true && video) {
+  if (node.is_video === true) {
+    if (!video) return null;
     return image && !isSkippableImage(image) ? { kind: "video", url: video, thumb: image } : { kind: "video", url: video };
   }
   if (image && isDirectMedia(image) && !isSkippableImage(image)) {
@@ -245,9 +251,6 @@ function extractEmbeddedMedia(html: string): MediaItem[] {
   const images = [...text.matchAll(/"display_url":"(https:\/\/[^"]+)"/g)]
     .map((match) => cleanMediaUrl(match[1] ?? ""))
     .filter((url) => url && isDirectMedia(url) && !isSkippableImage(url));
-  if (images.length > 1) {
-    return dedupe(images.map((url) => ({ kind: "photo" as const, url, thumb: url })));
-  }
   const video = text.match(/"video_url":"(https:\/\/[^"]+)"/)?.[1];
   const image = text.match(/"display_url":"(https:\/\/[^"]+)"/)?.[1];
   if (video) {
@@ -258,6 +261,9 @@ function extractEmbeddedMedia(html: string): MediaItem[] {
         ? { kind: "video", url: cleanVideo, thumb: cleanImage }
         : { kind: "video", url: cleanVideo },
     ];
+  }
+  if (images.length > 1) {
+    return dedupe(images.map((url) => ({ kind: "photo" as const, url, thumb: url })));
   }
   if (image) {
     const cleanImage = cleanMediaUrl(image);
@@ -300,12 +306,14 @@ export function extractFromHtml(html: string, code: string | null): Extracted {
   let postFound = matches.length > 0;
   let best: MediaItem[] = [];
   for (const node of matches) {
-    const items = itemsFromNode(node);
-    if (items.length > best.length) best = items;
+    best = preferMedia(best, itemsFromNode(node));
   }
 
   if (!best.length) {
-    best = extractEmbeddedMedia(html);
+    const embedded = extractEmbeddedMedia(html);
+    const declaredVideo = matches.some((node) => declaresVideo(node));
+    const posterOnly = declaredVideo && embedded.every((item) => item.kind !== "video");
+    if (!posterOnly) best = embedded;
     if (best.length) postFound = true;
   }
 

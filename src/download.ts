@@ -107,6 +107,18 @@ export async function packageMedia(
   });
 }
 
+export type ShareBridge = {
+  canShare?: (data: { files?: File[] }) => boolean;
+  share?: (data: { files?: File[] }) => Promise<void>;
+};
+
+export function shareFiles(files: { blob: Blob; filename: string }[], bridge: ShareBridge): Promise<void> | null {
+  if (!bridge.canShare || !bridge.share) return null;
+  const list = files.map((file) => new File([file.blob], file.filename, { type: file.blob.type || "application/octet-stream" }));
+  if (!list.length || !bridge.canShare({ files: list })) return null;
+  return bridge.share({ files: list });
+}
+
 export function saveVideoAsFile(userAgent: string, platform = "", maxTouchPoints = 0): boolean {
   if (/iPhone|iPad|iPod/i.test(userAgent)) return true;
   return platform === "MacIntel" && maxTouchPoints > 1;

@@ -1,6 +1,6 @@
 import { copy, errorMessage, type ErrorKind } from "./copy";
-import { attachmentBlob, baseNameFor, MediaError, packageMedia, saveVideoAsFile, type SavedFile } from "./download";
-import { deliverFiles, downloadedMessage, requestBrowserSaveTarget, type SaveTarget } from "./folder";
+import { attachmentBlob, baseNameFor, MediaError, packageMedia, saveVideoAsFile, shareFiles, type SavedFile } from "./download";
+import { deliverFiles, downloadedMessage, prepareSavedFolder, requestBrowserSaveTarget, type SaveTarget } from "./folder";
 import { shouldShowInstall } from "./install";
 import { describeMedia, type MediaItem } from "./media";
 import { parseInput } from "./url";
@@ -60,39 +60,15 @@ function videoPreview(objectUrl: string, thumb?: string): HTMLDivElement {
   const clip = document.createElement("div");
   clip.className = "clip";
   const video = document.createElement("video");
-  video.controls = false;
+  video.controls = true;
   video.muted = true;
   video.playsInline = true;
   video.preload = "metadata";
-  video.disablePictureInPicture = true;
   video.setAttribute("playsinline", "");
   video.setAttribute("webkit-playsinline", "");
-  video.setAttribute("disableremoteplayback", "");
   video.setAttribute("aria-label", "影片預覽");
   if (thumb) video.poster = thumb;
-  const play = document.createElement("button");
-  play.type = "button";
-  play.className = "play";
-  play.setAttribute("aria-label", "播放");
-  const mark = document.createElement("span");
-  mark.setAttribute("aria-hidden", "true");
-  play.append(mark);
-  const showPlaying = (playing: boolean): void => {
-    play.dataset.state = playing ? "playing" : "paused";
-    play.setAttribute("aria-label", playing ? "暫停" : "播放");
-  };
-  play.addEventListener("click", () => {
-    if (video.paused) {
-      void video.play().catch(() => showPlaying(false));
-      return;
-    }
-    video.pause();
-  });
-  video.addEventListener("play", () => showPlaying(true));
-  video.addEventListener("pause", () => showPlaying(false));
-  video.addEventListener("ended", () => showPlaying(false));
-  clip.addEventListener("contextmenu", (event) => event.preventDefault());
-  clip.append(video, play);
+  clip.append(video);
   video.src = objectUrl;
   video.load();
   return clip;
@@ -111,8 +87,26 @@ function saveBlob(blob: Blob, filename: string): void {
   link.rel = "noopener";
   document.body.append(link);
   link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 60_000);
+}
+
+function fallbackSave(files: SavedFile[]): void {
+  if (!saveVideoFile) {
+    const sharing = shareFiles(files, navigator);
+    if (sharing) {
+      void sharing.then(() => setStatus(copy.shared)).catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        saveNow(files);
+        setStatus(copy.downloadedFallback);
+      });
+      return;
+    }
+  }
+  saveNow(files);
+  setStatus(copy.downloadedFallback);
 }
 
 function saveNow(files: SavedFile[]): void {
@@ -196,6 +190,10 @@ async function run(raw: string, mode: "preview" | "download", folder?: Promise<S
     setStatus(`${summary}，下載緊…`);
     const target = await (folder ?? requestBrowserSaveTarget());
     if (id !== job) return;
+    if (target.kind === "fallback") {
+      setStatus(summary);
+      return;
+    }
     const where = await deliverFiles(target, files, saveBlob);
     if (id !== job) return;
     setStatus(downloadedMessage(where));
@@ -246,13 +244,17 @@ downloadButton.addEventListener("click", () => {
   const files = ready;
   if (!files?.length) return;
   if (typeof window.showDirectoryPicker !== "function") {
-    saveNow(files);
-    setStatus(copy.downloadedFallback);
+    fallbackSave(files);
     return;
   }
   const folder = requestBrowserSaveTarget();
   void (async () => {
-    const where = await deliverFiles(await folder, files, saveBlob);
+    const target = await folder;
+    if (target.kind === "fallback") {
+      fallbackSave(files);
+      return;
+    }
+    const where = await deliverFiles(target, files, saveBlob);
     setStatus(downloadedMessage(where));
   })();
 });
@@ -292,6 +294,8 @@ window.addEventListener("appinstalled", () => {
   installPrompt = null;
   syncInstallButton();
 });
+
+prepareSavedFolder();
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, {
